@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Calendario MiM</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#c2703d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MiM">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="https://cdn.tailwindcss.com/3.4.5"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root { --mim:#c2703d; --mimsoft:#f6e7dc; }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .emblem { background: radial-gradient(circle at 30% 30%, #f2b98a, #c2703d 70%); }
+  button:focus-visible, input:focus-visible { outline: 3px solid #c2703d; outline-offset: 2px; }
+  .inp { width:100%; border-radius:.75rem; border:1px solid #e7d5c6; padding:.75rem; font-size:1rem; }
+  .btn { border-radius:.75rem; background:#c2703d; color:#fff; font-weight:600; padding:.75rem 1rem; }
+  .btn:hover { background:#a75d31; }
+  .btn2 { border-radius:.75rem; background:#f6e7dc; color:#7a4a2a; font-weight:600; padding:.75rem 1rem; }
+  .btn2:hover { background:#efd8c7; }
+  .cell:hover { background: var(--mimsoft); }
+  .cell.sel { background: var(--mimsoft); box-shadow: inset 0 0 0 2px var(--mim); }
+  .cell.today { box-shadow: inset 0 0 0 2px #7a4a2a; }
+  .cell.sel.today { box-shadow: inset 0 0 0 2px var(--mim), inset 0 0 0 4px #7a4a2a; }
+</style>
+</head>
+<body class="bg-[#fbf6f1] text-[#3a2a20] min-h-screen">
+<div class="max-w-5xl mx-auto px-4 py-6">
+  <header class="flex items-center gap-3 mb-6 flex-wrap">
+    <div class="emblem w-14 h-14 rounded-full flex items-center justify-center text-white font-bold text-lg shadow shrink-0">MiM</div>
+    <div>
+      <h1 class="text-2xl font-bold leading-tight">Calendario MiM</h1>
+      <p id="sub" class="text-sm text-[#8a6d5a]">Eventos, citas y pagos</p>
+    </div>
+    <div class="ml-auto flex items-center gap-2">
+      <span id="offlineBadge" class="hidden text-xs font-semibold bg-orange-100 text-orange-700 px-3 py-1 rounded-full">Sin conexión</span>
+      <button id="btnInstall" class="btn hidden text-sm">Instalar app</button>
+      <button id="btnOut" class="btn2 hidden text-sm">Salir</button>
+    </div>
+  </header>
+  <p id="iosHint" class="hidden text-sm bg-[#f6e7dc] rounded-xl p-3 mb-4">En iPhone: toca el botón Compartir y luego "Añadir a pantalla de inicio" para instalar la app.</p>
+
+  <!-- 1. Login -->
+  <section id="auth" class="hidden max-w-sm mx-auto bg-white rounded-2xl shadow p-4 space-y-3">
+    <h2 class="font-bold text-lg">Entrar</h2>
+    <input id="email" type="email" autocomplete="email" placeholder="Correo" class="inp">
+    <input id="pass" type="password" autocomplete="current-password" placeholder="Contraseña (mínimo 6)" class="inp">
+    <div class="flex gap-2">
+      <button id="btnIn" class="btn flex-1">Iniciar sesión</button>
+      <button id="btnUp" class="btn2 flex-1">Crear cuenta</button>
+    </div>
+    <p id="authMsg" class="text-sm text-[#8a6d5a]" aria-live="polite"></p>
+  </section>
+
+  <!-- 2. Vincular pareja -->
+  <section id="setup" class="hidden max-w-sm mx-auto bg-white rounded-2xl shadow p-4 space-y-3">
+    <h2 class="font-bold text-lg">Vincula a tu pareja</h2>
+    <input id="myName" maxlength="30" placeholder="Tu nombre" class="inp">
+    <button id="btnCreate" class="btn w-full">Crear pareja nueva</button>
+    <p class="text-sm text-[#8a6d5a] text-center">o, si tu pareja ya la creó:</p>
+    <input id="code" maxlength="6" placeholder="Código de 6 caracteres" class="inp uppercase">
+    <button id="btnJoin" class="btn2 w-full">Unirme con código</button>
+    <p id="setupMsg" class="text-sm text-[#8a6d5a]" aria-live="polite"></p>
+  </section>
+
+  <!-- 3. Calendario -->
+  <div id="app" class="hidden grid lg:grid-cols-[1.4fr_1fr] gap-6">
+    <section class="bg-white rounded-2xl shadow p-4">
+      <div class="flex items-center gap-2 mb-4">
+        <button id="prevMonth" aria-label="Mes anterior" class="btn2 w-11 h-11 !p-0 text-lg">‹</button>
+        <div class="flex-1 text-center font-bold text-lg" id="monthLabel" aria-live="polite"></div>
+        <button id="nextMonth" aria-label="Mes siguiente" class="btn2 w-11 h-11 !p-0 text-lg">›</button>
+      </div>
+      <div class="grid grid-cols-7 gap-1 mb-1 text-center text-xs font-semibold text-[#8a6d5a]">
+        <div>L</div><div>M</div><div>X</div><div>J</div><div>V</div><div>S</div><div>D</div>
+      </div>
+      <div id="grid" class="grid grid-cols-7 gap-1"></div>
+    </section>
+
+    <section class="bg-white rounded-2xl shadow p-4">
+      <h2 id="dayTitle" class="font-bold text-lg mb-3"></h2>
+      <div id="dayList" class="space-y-2 mb-4 max-h-72 overflow-auto"></div>
+
+      <form id="entryForm" class="space-y-3 border-t border-[#f0e2d6] pt-4" novalidate>
+        <div class="grid grid-cols-3 gap-2" role="group" aria-label="Tipo de entrada">
+          <label class="cursor-pointer"><input type="radio" name="type" value="evento" class="peer sr-only" checked>
+            <div class="text-center rounded-xl py-3 text-sm font-semibold bg-[#f6e7dc] peer-checked:bg-[#c2703d] peer-checked:text-white">Evento</div></label>
+          <label class="cursor-pointer"><input type="radio" name="type" value="cita" class="peer sr-only">
+            <div class="text-center rounded-xl py-3 text-sm font-semibold bg-[#f6e7dc] peer-checked:bg-[#c2703d] peer-checked:text-white">Cita</div></label>
+          <label class="cursor-pointer"><input type="radio" name="type" value="pago" class="peer sr-only">
+            <div class="text-center rounded-xl py-3 text-sm font-semibold bg-[#f6e7dc] peer-checked:bg-[#c2703d] peer-checked:text-white">Pago</div></label>
+        </div>
+        <div>
+          <label for="title" class="block text-sm font-semibold mb-1">Título</label>
+          <input id="title" maxlength="60" placeholder="Ej. Revisión con el médico" class="inp">
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label for="date" class="block text-sm font-semibold mb-1">Fecha</label><input id="date" type="date" class="inp"></div>
+          <div><label for="time" class="block text-sm font-semibold mb-1">Hora</label><input id="time" type="time" class="inp"></div>
+        </div>
+        <div>
+          <label for="amount" class="block text-sm font-semibold mb-1">Importe en pesos (solo pagos)</label>
+          <input id="amount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" class="inp">
+        </div>
+        <fieldset>
+          <legend class="block text-sm font-semibold mb-1">Avisos para los dos</legend>
+          <div id="remBox" class="flex flex-wrap gap-2"></div>
+        </fieldset>
+        <div class="flex gap-2">
+          <button type="submit" id="saveBtn" class="btn flex-1">Añadir</button>
+          <button type="button" id="cancelBtn" class="btn2 hidden">Cancelar</button>
+        </div>
+        <p id="formMsg" class="text-sm text-[#8a6d5a]" aria-live="polite"></p>
+      </form>
+    </section>
+  </div>
+</div>
+
+<script>
+// ===== CONFIGURACIÓN: pega aquí los datos de tu proyecto (Supabase > botón Connect) =====
+// Usa la Publishable key (empieza con sb_publishable_). NUNCA pegues aquí una Secret key.
+const SUPABASE_URL = 'https://rcskapvcefdgwcdwfyhn.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_ahbNdiU5_tag-jT0GiXdZg_OeAQyLwD';
+// ================================================================================================
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = (id) => document.getElementById(id);
+const S = { user:null, couple:null, names:{}, events:[], view:new Date(), sel:new Date(), editing:null, ch:null };
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate());
+const parseYmd = (s) => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+const MXN = new Intl.NumberFormat('es-MX', { style:'currency', currency:'MXN' });
+const MES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const COL = { evento:'bg-[#c2703d]', cita:'bg-[#4a7ba6]', pago:'bg-[#5a8f5a]' };
+const LBL = { evento:'Evento', cita:'Cita', pago:'Pago' };
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const show = (id) => { ['auth','setup','app'].forEach(x => $(x).classList.toggle('hidden', x !== id)); $('btnOut').classList.toggle('hidden', id === 'auth'); };
+
+// ---------- Sesión ----------
+async function boot() {
+  const { data:{ session } } = await sb.auth.getSession();
+  S.user = session ? session.user : null;
+  if (!S.user) { show('auth'); return; }
+  await loadCouple();
+}
+
+async function auth(fn) {
+  const { data, error } = await sb.auth[fn]({ email:$('email').value.trim(), password:$('pass').value });
+  if (error) { $('authMsg').textContent = error.message; return; }
+  if (!data.session) { $('authMsg').textContent = 'Revisa tu correo para confirmar la cuenta y luego inicia sesión.'; return; }
+  boot();
+}
+$('btnIn').onclick = () => auth('signInWithPassword');
+$('btnUp').onclick = () => auth('signUp');
+$('btnOut').onclick = async () => { if (S.ch) sb.removeChannel(S.ch); await sb.auth.signOut(); localStorage.removeItem('mim_cache'); S.events = []; boot(); };
+
+// ---------- Pareja ----------
+async function loadCouple() {
+  const { data, error } = await sb.from('members').select('user_id,name,couple_id,couples(invite_code)');
+  if (error) {
+    const c = readCache();
+    if (c && c.couple) {
+      S.couple = c.couple; S.names = c.names; S.events = c.events || [];
+      $('sub').textContent = c.sub; show('app'); $('date').value = ymd(S.sel); renderAll();
+      $('formMsg').textContent = 'Sin conexión: mostrando lo último guardado.';
+      return;
+    }
+    $('authMsg').textContent = error.message; show('auth'); return;
+  }
+  if (!data.length) { show('setup'); return; }
+  S.couple = { id:data[0].couple_id, code:data[0].couples.invite_code };
+  S.names = Object.fromEntries(data.map(m => [m.user_id, m.name]));
+  const partner = data.find(m => m.user_id !== S.user.id);
+  $('sub').textContent = partner ? 'Tú y ' + partner.name : 'Esperando a tu pareja · Código: ' + S.couple.code;
+  show('app');
+  $('date').value = ymd(S.sel);
+  await loadEvents();
+  if (S.ch) sb.removeChannel(S.ch);
+  S.ch = sb.channel('ev').on('postgres_changes', { event:'*', schema:'public', table:'events' }, loadEvents)
+           .on('postgres_changes', { event:'*', schema:'public', table:'members' }, loadCouple).subscribe();
+}
+
+async function setup(fn, args) {
+  const name = $('myName').value.trim();
+  if (!name) { $('setupMsg').textContent = 'Escribe tu nombre.'; return; }
+  const { error } = await sb.rpc(fn, { ...args, p_name:name });
+  if (error) { $('setupMsg').textContent = error.message; return; }
+  loadCouple();
+}
+$('btnCreate').onclick = () => setup('create_couple', {});
+$('btnJoin').onclick = () => setup('join_couple', { p_code:$('code').value });
+
+// ---------- Eventos ----------
+async function loadEvents() {
+  const { data, error } = await sb.from('events').select('*').order('event_time', { nullsFirst:false });
+  if (error) { $('formMsg').textContent = error.message; return; }
+  S.events = data; saveCache();
+  renderAll();
+}
+const entriesFor = (d) => S.events.filter(e => e.event_date === d);
+const mine = (e) => e.created_by === S.user.id;
+
+function renderAll() { renderMonth(); renderDay(); }
+
+function renderMonth() {
+  const y = S.view.getFullYear(), m = S.view.getMonth();
+  $('monthLabel').textContent = MES[m][0].toUpperCase() + MES[m].slice(1) + ' ' + y;
+  const grid = $('grid'); grid.innerHTML = '';
+  const start = (new Date(y, m, 1).getDay() + 6) % 7;
+  const total = Math.ceil((start + new Date(y, m+1, 0).getDate()) / 7) * 7;
+  const selStr = ymd(S.sel), today = ymd(new Date());
+  for (let i = 0; i < total; i++) {
+    const date = new Date(y, m, 1 - start + i), str = ymd(date), other = date.getMonth() !== m;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cell aspect-square rounded-xl p-1 flex flex-col items-center text-sm ' + (other ? 'text-[#cdb9a8]' : '');
+    if (str === selStr) btn.classList.add('sel');
+    if (str === today) btn.classList.add('today');
+    btn.setAttribute('aria-label', date.getDate() + ' de ' + MES[date.getMonth()]);
+    btn.innerHTML = '<span class="font-semibold">' + date.getDate() + '</span><div class="flex gap-0.5 mt-auto pb-1">' +
+      [...new Set(entriesFor(str).map(e => e.type))].map(t => '<span class="w-1.5 h-1.5 rounded-full ' + COL[t] + '"></span>').join('') + '</div>';
+    btn.onclick = () => { S.sel = date; S.view = new Date(date.getFullYear(), date.getMonth(), 1); $('date').value = str; renderAll(); };
+    grid.appendChild(btn);
+  }
+}
+
+function renderDay() {
+  const d = S.sel;
+  $('dayTitle').textContent = d.getDate() + ' de ' + MES[d.getMonth()] + ' de ' + d.getFullYear();
+  const list = $('dayList'); list.innerHTML = '';
+  const items = entriesFor(ymd(d));
+  if (!items.length) list.innerHTML = '<p class="text-sm text-[#b09684] py-4 text-center">Sin entradas para este día.</p>';
+  items.forEach(e => {
+    const row = document.createElement('div');
+    row.className = 'flex items-start gap-2 rounded-xl border border-[#f0e2d6] p-3';
+    const time = e.event_time ? e.event_time.slice(0, 5) : '';
+    const who = mine(e) ? 'Tú' : (S.names[e.created_by] || 'Pareja');
+    row.innerHTML =
+      '<div class="flex-1 min-w-0">' +
+        '<div class="flex items-center gap-2 flex-wrap"><span class="text-xs font-bold text-white px-2 py-0.5 rounded-full ' + COL[e.type] + '">' + LBL[e.type] + '</span>' +
+        (time ? '<span class="text-xs text-[#8a6d5a]">' + time + '</span>' : '') +
+        '<span class="text-xs text-[#8a6d5a]">· ' + esc(who) + '</span></div>' +
+        '<div class="font-semibold truncate mt-1">' + esc(e.title) + '</div>' +
+        (e.type === 'pago' && e.amount != null ? '<div class="text-sm text-[#5a8f5a] font-semibold">' + MXN.format(e.amount) + '</div>' : '') +
+        (e.reminders && e.reminders.length ? '<div class="text-xs text-[#8a6d5a] mt-1">🔔 ' + e.reminders.map(remLbl).join(', ') + '</div>' : '') +
+      '</div>' +
+      (mine(e) ? '<div class="flex flex-col gap-1"><button type="button" data-a="edit" class="btn2 !text-xs !px-2 !py-1">Editar</button>' +
+                 '<button type="button" data-a="del" class="!text-xs !px-2 !py-1 rounded-xl bg-[#fbe0d8] text-[#a33b2a] font-semibold">Borrar</button></div>' : '');
+    if (mine(e)) {
+      row.querySelector('[data-a="edit"]').onclick = () => startEdit(e);
+      row.querySelector('[data-a="del"]').onclick = () => removeEntry(e);
+    }
+    list.appendChild(row);
+  });
+}
+
+function startEdit(e) {
+  S.editing = e.id;
+  document.querySelector('input[name="type"][value="' + e.type + '"]').checked = true;
+  $('title').value = e.title; $('date').value = e.event_date;
+  $('time').value = e.event_time ? e.event_time.slice(0, 5) : '';
+  $('amount').value = e.amount != null ? e.amount : '';
+  setRem(e.reminders || []);
+  $('saveBtn').textContent = 'Guardar cambios';
+  $('cancelBtn').classList.remove('hidden');
+  $('formMsg').textContent = 'Editando: ' + e.title;
+  $('title').focus();
+}
+
+function resetForm() {
+  S.editing = null; $('entryForm').reset(); setRem([0, 1440]);
+  $('date').value = ymd(S.sel);
+  $('saveBtn').textContent = 'Añadir';
+  $('cancelBtn').classList.add('hidden');
+}
+
+async function removeEntry(e) {
+  if (!confirm('¿Borrar "' + e.title + '"?')) return;
+  const { error } = await sb.from('events').delete().eq('id', e.id);
+  $('formMsg').textContent = error ? error.message : 'Entrada eliminada.';
+  if (!error) { if (S.editing === e.id) resetForm(); loadEvents(); }
+}
+
+$('entryForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const type = document.querySelector('input[name="type"]:checked').value;
+  const title = $('title').value.trim(), date = $('date').value, time = $('time').value, amount = $('amount').value;
+  if (!title || !date) { $('formMsg').textContent = 'Añade un título y una fecha.'; return; }
+  if (type === 'pago' && (amount === '' || Number(amount) < 0)) { $('formMsg').textContent = 'Indica un importe válido en pesos.'; return; }
+  if (!navigator.onLine) { $('formMsg').textContent = 'Sin conexión: no se puede guardar ahora.'; return; }
+  const row = { type, title, event_date:date, event_time:time || null, amount:type === 'pago' ? Number(amount) : null, reminders:getRem() };
+  const q = S.editing
+    ? sb.from('events').update(row).eq('id', S.editing)
+    : sb.from('events').insert({ ...row, couple_id:S.couple.id });
+  const { error } = await q;
+  if (error) { $('formMsg').textContent = error.message; return; }
+  S.sel = parseYmd(date); S.view = new Date(S.sel.getFullYear(), S.sel.getMonth(), 1);
+  resetForm(); $('formMsg').textContent = 'Guardado.';
+  loadEvents();
+});
+$('cancelBtn').onclick = () => { resetForm(); $('formMsg').textContent = ''; };
+$('prevMonth').onclick = () => { S.view = new Date(S.view.getFullYear(), S.view.getMonth()-1, 1); renderMonth(); };
+$('nextMonth').onclick = () => { S.view = new Date(S.view.getFullYear(), S.view.getMonth()+1, 1); renderMonth(); };
+
+document.addEventListener('keydown', (ev) => {
+  const step = { ArrowLeft:-1, ArrowRight:1, ArrowUp:-7, ArrowDown:7 }[ev.key];
+  if (!step || $('app').classList.contains('hidden') || ev.target.matches('input')) return;
+  ev.preventDefault();
+  S.sel = new Date(S.sel.getFullYear(), S.sel.getMonth(), S.sel.getDate() + step);
+  S.view = new Date(S.sel.getFullYear(), S.sel.getMonth(), 1);
+  $('date').value = ymd(S.sel); renderAll();
+});
+
+// ---------- Avisos por evento (minutos antes de la hora del evento) ----------
+const REM = [[0,'Al momento'],[60,'1 hora antes'],[1440,'1 día antes'],[4320,'3 días antes'],[10080,'1 semana antes']];
+const remLbl = (m) => (REM.find(r => r[0] === m) || [0, m + ' min antes'])[1];
+$('remBox').innerHTML = REM.map(([m, t]) => '<label class="cursor-pointer"><input type="checkbox" name="rem" value="' + m + '" class="peer sr-only"><span class="block rounded-xl px-3 py-2 text-sm font-semibold bg-[#f6e7dc] peer-checked:bg-[#c2703d] peer-checked:text-white">' + t + '</span></label>').join('');
+const setRem = (arr) => document.querySelectorAll('input[name="rem"]').forEach(i => { i.checked = arr.includes(Number(i.value)); });
+const getRem = () => [...document.querySelectorAll('input[name="rem"]:checked')].map(i => Number(i.value)).sort((a, b) => a - b);
+setRem([0, 1440]);
+
+// ---------- App instalable y modo sin conexión ----------
+const CK = 'mim_cache';
+const saveCache = () => { try { localStorage.setItem(CK, JSON.stringify({ couple:S.couple, names:S.names, sub:$('sub').textContent, events:S.events })); } catch (_) {} };
+const readCache = () => { try { return JSON.parse(localStorage.getItem(CK)); } catch (_) { return null; } };
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+const setOnline = () => $('offlineBadge').classList.toggle('hidden', navigator.onLine);
+addEventListener('online', () => { setOnline(); if (S.couple) loadEvents(); });
+addEventListener('offline', setOnline);
+setOnline();
+
+let deferred = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; $('btnInstall').classList.remove('hidden'); });
+$('btnInstall').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; $('btnInstall').classList.add('hidden'); };
+addEventListener('appinstalled', () => $('btnInstall').classList.add('hidden'));
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+if (/iphone|ipad/i.test(navigator.userAgent) && !standalone) $('iosHint').classList.remove('hidden');
+
+boot();
+</script>
+</body>
+</html>
